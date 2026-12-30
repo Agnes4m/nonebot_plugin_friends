@@ -30,9 +30,7 @@ async def get_request_data() -> List[FriendRequest]:
     try:
         with friend_file.open(mode="r", encoding="utf-8") as f:
             friend_dict_list: List[dict] = json.load(f)
-            return [
-                FriendRequest.parse_obj(friend_dict) for friend_dict in friend_dict_list
-            ]
+            return [FriendRequest(**friend_dict) for friend_dict in friend_dict_list]
     except (FileNotFoundError, json.JSONDecodeError):
         return []
 
@@ -40,7 +38,10 @@ async def get_request_data() -> List[FriendRequest]:
 async def save_request_data(friend_requests: List[FriendRequest]) -> None:
     """保存好友申请信息"""
     with friend_file.open(mode="w", encoding="utf-8") as f:
-        friend_dict_list = [fr.dict() for fr in friend_requests]
+        friend_dict_list = [
+            fr.model_dump() if hasattr(fr, "model_dump") else fr.dict()
+            for fr in friend_requests
+        ]
         json.dump(
             friend_dict_list,
             f,
@@ -70,8 +71,7 @@ async def pass_request(add_id: Union[int, str, None], bot: Bot) -> str:
 
     if add_id is None:
         logger.info("开始同意最近一次好友请求")
-        last_request = friend_requests.pop()  # 直接弹出最后一项
-        return await pass_one([last_request], last_request.add_id, bot)
+        add_id = str(friend_requests[-1].add_id)
 
     logger.info("同意指定好友事件")
     return await pass_one(friend_requests, add_id, bot)
@@ -85,9 +85,11 @@ async def pass_one(
     """同意好友操作"""
     for one_request in friend_requests:
         if (isinstance(add_id, int) and add_id in one_request.add_message_id) or (
-            isinstance(add_id, str) and add_id == one_request.add_id
+            isinstance(add_id, str) and add_id == str(one_request.add_id)
         ):
             await approve_request(bot, one_request)
+            current = await get_request_data()
+            await save_request_data([item for item in current if item != one_request])
             return f"已经同意{one_request.add_nickname}({one_request.add_id})的好友申请"
 
     return "没有找到可以同意的申请"
@@ -137,7 +139,10 @@ async def save_group_msg(msg: GroupFriendRequest, group_id: str) -> None:
     friend_requests.setdefault(group_id, [])
 
     friend_requests[group_id] = [
-        fr for fr in friend_requests[group_id] if fr.add_id != msg.add_id
+        fr
+        for fr in friend_requests[group_id]
+        if fr.sub_type != msg.sub_type
+        or (msg.sub_type == "add" and fr.add_id != msg.add_id)
     ] + [msg]
     await save_group_request_data(friend_requests)
 
@@ -153,42 +158,40 @@ async def pass_group_request(
     - None: 无"""
     friend_requests = await get_group_request_data()
 
-    # 检查是否有好友请求
-    if not friend_requests or group_id not in friend_requests:
+    pending = [r for r in friend_requests.get(group_id, []) if r.sub_type == "add"]
+    if not pending:
         return "暂时没有申请"
-
     if add_id is None:
-        logger.info("开始同意最近一次好友请求")
-        last_request = (
-            friend_requests[group_id].pop() if friend_requests[group_id] else None
-        )
-        if last_request:
-            return await pass_group([last_request], last_request.add_id, bot)
-        return "暂时没有申请"
-
-    logger.info("同意指定好友事件")
-    return await pass_group(friend_requests[group_id], add_id, bot)
-
-
-async def pass_group(
-    friend_requests: List[GroupFriendRequest],
-    add_id: Union[int, str],
-    bot: Bot,
-) -> str:
-    """同意群聊操作"""
-    for one_request in friend_requests:
-        if (isinstance(add_id, int) and add_id == one_request.add_message_id) or (
-            isinstance(add_id, str) and add_id == one_request.add_id
-        ):
-            await bot.set_group_add_request(
-                flag=one_request.add_flag,
-                approve=True,
-                sub_type=one_request.sub_type,
-            )
-            friend_requests.remove(one_request)
-
-            # 保存更新后的请求列表
-            await save_group_request_data({str(one_request.add_group): friend_requests})
-            return f"已经同意{one_request.add_nickname}({one_request.add_id})的好友申请"
-
+        add_id = str(pending[-1].add_id)
+    for req in pending:
+        if add_id == req.add_message_id or add_id == str(req.add_id):
+            return await approve_group(req, bot)
     return "没有找到可以同意的申请"
+
+
+async def approve_group(req: GroupFriendRequest, bot: Bot) -> str:
+    await bot.set_group_add_request(
+        flag=req.add_flag, approve=True, sub_type=req.sub_type
+    )
+    key = str(req.add_group)
+    current = await get_group_request_data()
+    await save_group_request_data({key: [r for r in current.get(key, []) if r != req]})
+    if req.sub_type == "invite":
+        return f"已同意加入群 {req.add_group}"
+    return f"已同意 {req.add_id} 的入群申请"
+
+
+async def pass_invite(
+    bot: Bot, *, group_id: str = "", reply_id: Union[int, None] = None
+) -> Union[str, None]:
+    groups = await get_group_request_data()
+    for key, requests in groups.items():
+        for req in requests:
+            if req.sub_type != "invite":
+                continue
+            ids = req.add_message_id
+            if (group_id and group_id == key) or (
+                reply_id is not None and isinstance(ids, list) and reply_id in ids
+            ):
+                return await approve_group(req, bot)
+    return None

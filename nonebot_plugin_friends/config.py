@@ -3,7 +3,7 @@ from pathlib import Path
 from typing import List, Optional, Set, Union
 
 from nonebot import get_driver, get_plugin_config
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 default = get_driver().config.superusers
 
@@ -24,8 +24,8 @@ class FriendRequest(BaseModel):
     add_id: int
     add_comment: Optional[str]
     add_flag: str
-    add_nickname: str
-    add_message_id: List[int]
+    add_nickname: str = ""
+    add_message_id: List[int] = Field(default_factory=list)
 
 
 class GroupFriendRequest(BaseModel):
@@ -35,23 +35,23 @@ class GroupFriendRequest(BaseModel):
     add_group: int
     add_comment: Optional[str]
     add_flag: str
-    add_nickname: str
-    add_message_id: int
+    add_nickname: str = ""
+    add_message_id: Union[int, List[int]]
     add_groupname: str
     sub_type: str
 
 
 class FriendRequestEncoder(json.JSONEncoder):
-    def _default(self, obj):
+    def default(self, obj):
         if isinstance(obj, FriendRequest):
-            return obj.dict()
+            return obj.model_dump() if hasattr(obj, "model_dump") else obj.dict()
         return super().default(obj)
 
 
 class GroupFriendRequestEncoder(json.JSONEncoder):
-    def _default(self, obj):
+    def default(self, obj):
         if isinstance(obj, GroupFriendRequest):
-            return obj.dict()
+            return obj.model_dump() if hasattr(obj, "model_dump") else obj.dict()
         return super().default(obj)
 
 
