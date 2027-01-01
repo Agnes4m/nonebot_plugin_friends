@@ -160,3 +160,17 @@ async def test_group_roles_and_isolation(lab):
         flag="add", approve=True, sub_type="add"
     )
     assert (await data.get_group_request_data())["30"][0].sub_type == "invite"
+
+
+@pytest.mark.asyncio
+async def test_policy_and_decline(lab,monkeypatch):
+    event,m,bot=lab
+    monkeypatch.setattr(event.config,"invite_block",{30})
+    await m.handle_group(bot,request("invite"))
+    assert not await event.get_group_request_data()
+    monkeypatch.setattr(event.config,"invite_block",set())
+    await m.handle_group(bot,request("invite"))
+    await event.pass_invite(bot,group_id="30",approve=False)
+    bot.set_group_add_request.assert_awaited_once_with(flag="invite",approve=False,sub_type="invite")
+    assert "已拒绝" in event.history()[-1]
+    assert await event.pass_invite(bot,group_id="30") is None

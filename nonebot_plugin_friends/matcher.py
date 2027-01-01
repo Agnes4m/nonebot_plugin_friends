@@ -22,6 +22,9 @@ from nonebot.plugin import on_command, on_request
 
 from .config import FriendRequest, GroupFriendRequest, config
 from .event import (
+    get_group_request_data,
+    get_request_data,
+    history,
     pass_group_request,
     pass_invite,
     pass_request,
@@ -54,6 +57,8 @@ async def notify(bot: Bot, text: str) -> list[int]:
 
 @friend_add.handle()
 async def handle_friend(bot: Bot, event: FriendRequestEvent):
+    if not config.accepts(event.user_id):
+        return
     when = time.strftime("%Y年%m月%d日 %H:%M:%S", time.localtime(event.time))
     ids = await notify(
         bot,
@@ -72,6 +77,8 @@ async def handle_friend(bot: Bot, event: FriendRequestEvent):
 @group_friend_add.handle()
 async def handle_group(bot: Bot, event: GroupRequestEvent):
     when = time.strftime("%Y年%m月%d日 %H:%M:%S", time.localtime(event.time))
+    if event.sub_type == "invite" and not config.accepts(event.user_id,event.group_id):
+        return
     info = f"时间：{when}\n验证信息：{event.comment}"
     if event.sub_type == "invite":
         # 机器人尚未入群，不能依赖群资料查询或群内发送。
@@ -148,4 +155,26 @@ async def handle_approval(
         else:
             return
     matcher.stop_propagation()
+    await matcher.send(MessageSegment.text(result))
+
+
+manage = on_command("申请管理", permission=SUPERUSER | Permission(is_master), priority=2)
+
+
+@manage.handle()
+async def manage_requests(bot: Bot, event: PrivateMessageEvent, matcher: Matcher, arg: Message = CommandArg()):
+    text = arg.extract_plain_text().strip()
+    async with _approval_lock:
+        if text == "记录":
+            result = "\n".join(history()) or "暂无处理记录"
+        elif text.startswith("拒绝邀请") and text[4:].strip().isdecimal():
+            result = await pass_invite(bot, group_id=text[4:].strip(), approve=False) or "没有找到对应的群邀请"
+        elif not text:
+            friends = await get_request_data()
+            groups = await get_group_request_data()
+            lines = [f"好友 {r.add_id}" for r in friends]
+            lines.extend(f"群邀请 {r.add_group} · 来自 {r.add_id}" for rows in groups.values() for r in rows if r.sub_type == "invite")
+            result = "\n".join(lines[-30:]) or "没有待处理的好友申请或群邀请"
+        else:
+            result = "申请管理 [记录 / 拒绝邀请 群号]"
     await matcher.send(MessageSegment.text(result))

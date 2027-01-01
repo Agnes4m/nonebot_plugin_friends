@@ -114,3 +114,6 @@ conda install nonebot_plugin_friends
 
 - 本项目仅供学习使用，请勿用于商业用途，喜欢该项目可以Star或者提供PR
 - [爱发电](https://afdian.net/a/agnes_digital)
+
+管理私聊命令：`申请管理` 查看最近 30 条待处理好友和群邀请，`申请管理 记录` 查看最近 10 条操作，`申请管理 拒绝邀请 群号` 拒绝指定邀请。history.json 仅保留最近 100 条时间、类型和账号，不含验证信息和 flag。
+FRIEND_ALLOW / FRIEND_BLOCK 为好友和邀请人 QQ 号列表，INVITE_ALLOW / INVITE_BLOCK 为邀请群号列表。黑名单优先，空白名单不限制，过滤只忽略请求，不自动同意。普通入群申请仍由群管理处理。

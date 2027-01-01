@@ -16,6 +16,15 @@ class ConfigModel(BaseModel):
     master_id: Union[List[str], Set[str]] = default
     frined_paht: Path = Path("data/friend")
     group_request: bool = True
+    friend_allow: Set[int] = Field(default_factory=set)
+    friend_block: Set[int] = Field(default_factory=set)
+    invite_allow: Set[int] = Field(default_factory=set)
+    invite_block: Set[int] = Field(default_factory=set)
+
+    def accepts(self, user: int, group: Optional[int] = None) -> bool:
+        if user in self.friend_block or (self.friend_allow and user not in self.friend_allow):
+            return False
+        return group is None or (group not in self.invite_block and (not self.invite_allow or group in self.invite_allow))
 
 
 class FriendRequest(BaseModel):
